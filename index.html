@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>EmoSense — Audio Emotion Detection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0a0a0f;
+    --surface:   #11111a;
+    --surface2:  #1a1a28;
+    --border:    rgba(255,255,255,0.07);
+    --border2:   rgba(255,255,255,0.13);
+    --text:      #f0eef8;
+    --muted:     #7a7898;
+    --accent:    #a78bfa;
+    --accent2:   #38bdf8;
+    --accent3:   #34d399;
+    --danger:    #f87171;
+    --glow:      rgba(167,139,250,0.15);
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    font-family: 'DM Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2rem 1rem 4rem;
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  /* ── Background grid ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── Orb glow ── */
+  .orb {
+    position: fixed;
+    border-radius: 50%;
+    filter: blur(80px);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .orb1 { width: 500px; height: 500px; background: rgba(167,139,250,0.08); top: -100px; right: -150px; }
+  .orb2 { width: 400px; height: 400px; background: rgba(56,189,248,0.06); bottom: 100px; left: -100px; }
+
+  /* ── Layout ── */
+  .wrap { position: relative; z-index: 1; width: 100%; max-width: 680px; }
+
+  /* ── Header ── */
+  header { text-align: center; margin-bottom: 3rem; }
+
+  .logo-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    border-radius: 100px;
+    padding: 6px 16px;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 1.5rem;
+  }
+  .logo-badge span { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 2s ease-in-out infinite; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%       { opacity: 0.4; transform: scale(0.7); }
+  }
+
+  h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(2.4rem, 6vw, 3.8rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    background: linear-gradient(135deg, #f0eef8 30%, var(--accent) 70%, var(--accent2) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .subtitle {
+    margin-top: 0.75rem;
+    font-size: 13px;
+    color: var(--muted);
+    letter-spacing: 0.03em;
+  }
+
+  /* ── Upload card ── */
+  .upload-card {
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: 20px;
+    padding: 2.5rem 2rem;
+    margin-bottom: 1.5rem;
+    transition: border-color 0.2s;
+  }
+  .upload-card.drag-over { border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow); }
+
+  .drop-zone {
+    border: 1.5px dashed var(--border2);
+    border-radius: 14px;
+    padding: 2.5rem 1.5rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: var(--surface2);
+    position: relative;
+  }
+  .drop-zone:hover, .drop-zone.active { border-color: var(--accent); background: rgba(167,139,250,0.05); }
+
+  #fileInput { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+  .drop-icon {
+    width: 52px; height: 52px;
+    margin: 0 auto 1rem;
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(167,139,250,0.2), rgba(56,189,248,0.15));
+    border: 1px solid rgba(167,139,250,0.3);
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .drop-icon svg { width: 24px; height: 24px; stroke: var(--accent); fill: none; stroke-width: 1.5; }
+
+  .drop-label {
+    font-family: 'Syne', sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 0.4rem;
+  }
+  .drop-sub { font-size: 12px; color: var(--muted); }
+
+  /* ── File preview bar ── */
+  .file-bar {
+    display: none;
+    align-items: center;
+    gap: 12px;
+    margin-top: 1rem;
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+  .file-bar.show { display: flex; }
+  .file-icon { font-size: 20px; flex-shrink: 0; }
+  .file-name { font-size: 12px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent2); }
+  .file-size { font-size: 11px; color: var(--muted); flex-shrink: 0; }
+  .file-remove {
+    background: none; border: none; cursor: pointer;
+    color: var(--muted); font-size: 16px; line-height: 1;
+    padding: 2px 4px; transition: color 0.15s;
+  }
+  .file-remove:hover { color: var(--danger); }
+
+  /* ── Record button ── */
+  .divider {
+    display: flex; align-items: center; gap: 12px;
+    margin: 1.25rem 0; color: var(--muted); font-size: 11px;
+  }
+  .divider::before, .divider::after {
+    content: ''; flex: 1;
+    height: 1px; background: var(--border2);
+  }
+
+  .record-btn {
+    width: 100%;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    border-radius: 10px;
+    padding: 12px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .record-btn:hover { border-color: var(--danger); color: var(--danger); }
+  .record-btn.recording { border-color: var(--danger); color: var(--danger); animation: rec-pulse 1.2s ease-in-out infinite; }
+
+  @keyframes rec-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(248,113,113,0.4); }
+    50%       { box-shadow: 0 0 0 6px rgba(248,113,113,0); }
+  }
+
+  .rec-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--danger);
+    animation: none;
+  }
+  .recording .rec-dot { animation: blink 0.8s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+  /* ── Analyze button ── */
+  .analyze-btn {
+    width: 100%;
+    margin-top: 1.5rem;
+    padding: 15px;
+    border-radius: 12px;
+    border: none;
+    font-family: 'Syne', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #0a0a0f;
+    transition: opacity 0.2s, transform 0.15s;
+    position: relative;
+    overflow: hidden;
+  }
+  .analyze-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  .analyze-btn:not(:disabled):hover { opacity: 0.9; transform: translateY(-1px); }
+  .analyze-btn:not(:disabled):active { transform: scale(0.98); }
+
+  /* shimmer on loading */
+  .analyze-btn.loading::after {
+    content: '';
+    position: absolute;
+    top: 0; left: -100%; width: 200%; height: 100%;
+    background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.25) 50%, transparent 100%);
+    animation: shimmer 1s linear infinite;
+  }
+  @keyframes shimmer { to { left: 100%; } }
+
+  /* ── Result card ── */
+  .result-card {
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: 20px;
+    padding: 2rem;
+    display: none;
+    animation: fadeUp 0.4s ease;
+  }
+  .result-card.show { display: block; }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .result-header {
+    display: flex; align-items: center; gap: 16px;
+    margin-bottom: 1.75rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .emotion-emoji {
+    font-size: 52px;
+    line-height: 1;
+    filter: none;
+  }
+
+  .emotion-label {
+    font-family: 'Syne', sans-serif;
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    text-transform: capitalize;
+    background: linear-gradient(135deg, var(--text), var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .conf-badge {
+    margin-top: 4px;
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(52,211,153,0.12);
+    border: 1px solid rgba(52,211,153,0.25);
+    border-radius: 100px;
+    padding: 3px 10px;
+    font-size: 11px;
+    color: var(--accent3);
+  }
+  .conf-badge span { width: 5px; height: 5px; border-radius: 50%; background: var(--accent3); }
+
+  /* ── Bars ── */
+  .bars-title {
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 1rem;
+  }
+
+  .bar-row {
+    display: grid;
+    grid-template-columns: 80px 1fr 42px;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 9px;
+  }
+
+  .bar-label { font-size: 12px; color: var(--muted); text-align: right; }
+  .bar-label.active { color: var(--accent); font-weight: 500; }
+
+  .bar-track {
+    height: 6px;
+    background: var(--surface2);
+    border-radius: 100px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 100px;
+    background: var(--border2);
+    transition: width 0.8s cubic-bezier(0.16,1,0.3,1);
+    width: 0%;
+  }
+  .bar-fill.active { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+
+  .bar-val { font-size: 11px; color: var(--muted); }
+  .bar-val.active { color: var(--accent2); }
+
+  /* ── Error ── */
+  .error-box {
+    display: none;
+    background: rgba(248,113,113,0.08);
+    border: 1px solid rgba(248,113,113,0.25);
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 12px;
+    color: var(--danger);
+    margin-top: 1rem;
+  }
+  .error-box.show { display: block; }
+
+  /* ── Audio player ── */
+  .audio-player {
+    display: none;
+    margin-top: 1rem;
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    border-radius: 10px;
+    padding: 10px 14px;
+    align-items: center;
+    gap: 10px;
+  }
+  .audio-player.show { display: flex; }
+  .play-btn {
+    width: 32px; height: 32px; border-radius: 50%;
+    border: 1px solid var(--border2);
+    background: var(--surface);
+    color: var(--accent);
+    font-size: 13px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .play-btn:hover { border-color: var(--accent); background: rgba(167,139,250,0.1); }
+  .waveform-bar-wrap {
+    flex: 1; height: 28px;
+    display: flex; align-items: center; gap: 2px;
+    overflow: hidden;
+  }
+  .wf-bar {
+    flex: 1; border-radius: 2px;
+    background: var(--border2);
+    transition: background 0.15s;
+    min-width: 2px;
+  }
+  .wf-bar.played { background: var(--accent); }
+  .audio-dur { font-size: 11px; color: var(--muted); flex-shrink: 0; min-width: 36px; text-align: right; }
+
+  /* ── Footer ── */
+  footer {
+    margin-top: 3rem;
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    letter-spacing: 0.05em;
+  }
+</style>
+</head>
+<body>
+
+<div class="orb orb1"></div>
+<div class="orb orb2"></div>
+
+<div class="wrap">
+
+  <!-- Header -->
+  <header>
+    <div class="logo-badge"><span></span> Emotion Detection</div>
+    <h1>EmoSense</h1>
+    <p class="subtitle">Upload or record audio · Ensemble ML inference · 8 emotions</p>
+  </header>
+
+  <!-- Upload Card -->
+  <div class="upload-card" id="uploadCard">
+
+    <!-- Drop Zone -->
+    <div class="drop-zone" id="dropZone">
+      <input type="file" id="fileInput" accept=".wav,.mp3,.ogg,.flac,.m4a,.webm" />
+      <div class="drop-icon">
+        <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      </div>
+      <p class="drop-label">Drop audio file here</p>
+      <p class="drop-sub">WAV · MP3 · OGG · FLAC · M4A · WEBM</p>
+    </div>
+
+    <!-- File bar -->
+    <div class="file-bar" id="fileBar">
+      <span class="file-icon">🎵</span>
+      <span class="file-name" id="fileName">–</span>
+      <span class="file-size" id="fileSize">–</span>
+      <button class="file-remove" id="fileRemove" title="Remove">✕</button>
+    </div>
+
+    <!-- Record -->
+    <div class="divider">or</div>
+    <button class="record-btn" id="recordBtn">
+      <span class="rec-dot"></span>
+      <span id="recordLabel">Record from microphone</span>
+    </button>
+
+    <!-- Audio player (recorded audio replay) -->
+    <div class="audio-player" id="audioPlayer">
+      <button class="play-btn" id="playBtn" title="Play / Pause">&#9654;</button>
+      <div class="waveform-bar-wrap" id="waveform"></div>
+      <span class="audio-dur" id="audioDur">0:00</span>
+    </div>
+
+    <!-- Analyze -->
+    <button class="analyze-btn" id="analyzeBtn" disabled>Analyze Emotion</button>
+
+    <!-- Error -->
+    <div class="error-box" id="errorBox"></div>
+  </div>
+
+  <!-- Result -->
+  <div class="result-card" id="resultCard">
+    <div class="result-header">
+      <div class="emotion-emoji" id="resEmoji">😐</div>
+      <div>
+        <div class="emotion-label" id="resLabel">neutral</div>
+        <div class="conf-badge"><span></span><span id="resConf">0%</span> confidence</div>
+      </div>
+    </div>
+
+    <p class="bars-title">Emotion breakdown</p>
+    <div id="barsContainer"></div>
+  </div>
+
+  <footer>EmoSense · Ensemble: ReLU MLP + Tanh MLP + XGBoost · RAVDESS · localhost:5000</footer>
+</div>
+
+<script>
+const API = 'http://localhost:5000/predict';
+const EMOTIONS = ['neutral','calm','happy','sad','angry','fearful','disgust','surprised'];
+
+const fileInput   = document.getElementById('fileInput');
+const dropZone    = document.getElementById('dropZone');
+const uploadCard  = document.getElementById('uploadCard');
+const fileBar     = document.getElementById('fileBar');
+const fileName    = document.getElementById('fileName');
+const fileSize    = document.getElementById('fileSize');
+const fileRemove  = document.getElementById('fileRemove');
+const analyzeBtn  = document.getElementById('analyzeBtn');
+const recordBtn   = document.getElementById('recordBtn');
+const recordLabel = document.getElementById('recordLabel');
+const errorBox    = document.getElementById('errorBox');
+const resultCard  = document.getElementById('resultCard');
+
+let selectedFile = null;
+let mediaRecorder = null;
+let recordedChunks = [];
+let recordingTimer = null;
+let recordingSeconds = 0;
+
+// ── File selection ──────────────────────────────────────────────────────────
+function setFile(file) {
+  selectedFile = file;
+  fileName.textContent = file.name;
+  fileSize.textContent = (file.size / 1024).toFixed(1) + ' KB';
+  fileBar.classList.add('show');
+  analyzeBtn.disabled = false;
+  hideError();
+}
+
+function clearFile() {
+  selectedFile = null;
+  fileInput.value = '';
+  fileBar.classList.remove('show');
+  analyzeBtn.disabled = true;
+  resultCard.classList.remove('show');
+  hideAudioPlayer();
+}
+
+fileInput.addEventListener('change', e => { if (e.target.files[0]) setFile(e.target.files[0]); });
+fileRemove.addEventListener('click', clearFile);
+
+// Drag & drop
+dropZone.addEventListener('dragover', e => { e.preventDefault(); uploadCard.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => uploadCard.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadCard.classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f) setFile(f);
+});
+
+// ── Audio player ────────────────────────────────────────────────────────────
+const audioPlayer = document.getElementById('audioPlayer');
+const playBtn     = document.getElementById('playBtn');
+const waveformEl  = document.getElementById('waveform');
+const audioDurEl  = document.getElementById('audioDur');
+
+// Single persistent AudioContext for both decode and playback
+// Bug fix: using separate contexts caused audioBuffer to be detached from
+// the playback context, resulting in silent playback.
+let playerCtx   = null;
+let audioBuffer = null;
+let audioSource = null;
+let isPlaying   = false;
+let playStart   = 0;
+let playOffset  = 0;   // tracks pause position; reset to 0 after natural end
+let wfTimer     = null;
+const NUM_BARS  = 40;
+const TARGET_SR = 22050; // must match FIXED_SR in sentiment_classification.py
+
+function fmtTime(s) {
+  const sec = Math.max(0, Math.floor(s));
+  return Math.floor(sec/60) + ':' + String(sec%60).padStart(2,'0');
+}
+
+function buildWaveform(buf) {
+  waveformEl.innerHTML = '';
+  const data = buf.getChannelData(0);
+  const step = Math.max(1, Math.floor(data.length / NUM_BARS));
+  for (let i = 0; i < NUM_BARS; i++) {
+    let peak = 0;
+    for (let j = 0; j < step; j++) peak = Math.max(peak, Math.abs(data[i*step+j] || 0));
+    const bar = document.createElement('div');
+    bar.className = 'wf-bar';
+    bar.style.height = Math.max(6, Math.round(peak * 100)) + '%';
+    waveformEl.appendChild(bar);
+  }
+  audioDurEl.textContent = fmtTime(audioBuffer.duration);
+}
+
+function updateWfProgress() {
+  if (!audioBuffer || !playerCtx) return;
+  const elapsed  = Math.min((playerCtx.currentTime - playStart) + playOffset, audioBuffer.duration);
+  const progress = elapsed / audioBuffer.duration;
+  const filled   = Math.round(progress * NUM_BARS);
+  waveformEl.querySelectorAll('.wf-bar').forEach((b, i) =>
+    b.classList.toggle('played', i < filled)
+  );
+  audioDurEl.textContent = fmtTime(audioBuffer.duration - elapsed);
+}
+
+function resetWaveformBars() {
+  waveformEl.querySelectorAll('.wf-bar').forEach(b => b.classList.remove('played'));
+  if (audioBuffer) audioDurEl.textContent = fmtTime(audioBuffer.duration);
+}
+
+function stopAudio(resetPosition) {
+  // Kill the active source node
+  if (audioSource) {
+    audioSource.onended = null; // prevent the onended handler firing after manual stop
+    try { audioSource.stop(); } catch(e) {}
+    audioSource = null;
+  }
+  clearInterval(wfTimer);
+  wfTimer = null;
+  isPlaying = false;
+  playBtn.innerHTML = '&#9654;';
+  if (resetPosition) {
+    playOffset = 0;
+    resetWaveformBars();
+  }
+}
+
+playBtn.addEventListener('click', () => {
+  if (!audioBuffer || !playerCtx) return;
+
+  if (isPlaying) {
+    // Pause: save current position, stop source
+    playOffset += playerCtx.currentTime - playStart;
+    // Clamp so we never store a position beyond the end
+    playOffset = Math.min(playOffset, audioBuffer.duration);
+    stopAudio(false);
+    return;
+  }
+
+  // If we're at (or past) the end, restart from beginning
+  if (playOffset >= audioBuffer.duration - 0.05) playOffset = 0;
+
+  // Resume the AudioContext if it was suspended (browser autoplay policy)
+  if (playerCtx.state === 'suspended') playerCtx.resume();
+
+  audioSource = playerCtx.createBufferSource();
+  audioSource.buffer = audioBuffer;
+  audioSource.connect(playerCtx.destination);
+
+  // Natural end handler — reset to start so next press replays from 0
+  audioSource.onended = () => {
+    if (isPlaying) {          // guard: only fires if we didn't manually stop
+      stopAudio(false);
+      playOffset = 0;         // Bug fix: was missing — caused replay to do nothing
+      resetWaveformBars();
+    }
+  };
+
+  playStart = playerCtx.currentTime;
+  audioSource.start(0, playOffset);
+  isPlaying = true;
+  playBtn.innerHTML = '&#9646;&#9646;';
+  wfTimer = setInterval(updateWfProgress, 80);
+});
+
+async function showAudioPlayer(wavBlob) {
+  // Bug fix: use ONE context for both decode and playback.
+  // Previously a decode context was closed before playback began, which
+  // on some browsers detaches the buffer's internal data from any new context.
+  stopAudio(true);
+  if (playerCtx) { try { await playerCtx.close(); } catch(e){} }
+  playerCtx  = new AudioContext({ sampleRate: TARGET_SR });
+  const ab   = await wavBlob.arrayBuffer();
+  audioBuffer = await playerCtx.decodeAudioData(ab);
+  buildWaveform(audioBuffer);
+  audioPlayer.classList.add('show');
+}
+
+function hideAudioPlayer() {
+  stopAudio(true);
+  audioBuffer = null;
+  audioPlayer.classList.remove('show');
+  waveformEl.innerHTML = '';
+}
+
+// ── WAV encoder ──────────────────────────────────────────────────────────────
+// Resamples to TARGET_SR (22050) so librosa doesn't get a mismatch.
+// Bug fix: previous version encoded at native mic SR (e.g. 48000) which
+// caused librosa's spectral_contrast to exceed Nyquist on some systems.
+function audioBufferToWav(srcBuf) {
+  const srcSR    = srcBuf.sampleRate;
+  const outSR    = TARGET_SR;
+  const ratio    = outSR / srcSR;
+  const srcLen   = srcBuf.length;
+  const outLen   = Math.round(srcLen * ratio);
+  const numCh    = Math.min(srcBuf.numberOfChannels, 1); // force mono — librosa handles mono best
+  const bitsPS   = 16;
+  const dataLen  = outLen * numCh * 2;
+  const ab       = new ArrayBuffer(44 + dataLen);
+  const view     = new DataView(ab);
+
+  function writeStr(off, str) { for (let i = 0; i < str.length; i++) view.setUint8(off+i, str.charCodeAt(i)); }
+  writeStr(0, 'RIFF');  view.setUint32(4, 36+dataLen, true);
+  writeStr(8, 'WAVE');  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);                        // PCM
+  view.setUint16(22, numCh, true);
+  view.setUint32(24, outSR, true);
+  view.setUint32(28, outSR * numCh * 2, true);        // byte rate
+  view.setUint16(32, numCh * 2, true);                // block align
+  view.setUint16(34, bitsPS, true);
+  writeStr(36, 'data'); view.setUint32(40, dataLen, true);
+
+  // Linear interpolation resample (channel 0 only = mono)
+  const src = srcBuf.getChannelData(0);
+  let off = 44;
+  for (let i = 0; i < outLen; i++) {
+    const pos  = i / ratio;
+    const idx  = Math.floor(pos);
+    const frac = pos - idx;
+    const a    = src[idx]   || 0;
+    const b2   = src[idx+1] || 0;
+    const s    = Math.max(-1, Math.min(1, a + frac * (b2 - a)));
+    view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    off += 2;
+  }
+  return new Blob([ab], { type: 'audio/wav' });
+}
+
+// ── Recording ───────────────────────────────────────────────────────────────
+recordBtn.addEventListener('click', async () => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    mediaRecorder.stop();
+    clearInterval(recordingTimer);
+    recordBtn.classList.remove('recording');
+    recordLabel.textContent = 'Record from microphone';
+    return;
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recordedChunks = [];
+    mediaRecorder = new MediaRecorder(stream);
+
+    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+    mediaRecorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+
+      // Step 1: decode the raw webm blob using a temporary context
+      const rawBlob   = new Blob(recordedChunks, { type: 'audio/webm' });
+      const tmpCtx    = new AudioContext();
+      const arrayBuf  = await rawBlob.arrayBuffer();
+      let decodedBuf;
+      try {
+        decodedBuf = await tmpCtx.decodeAudioData(arrayBuf);
+      } catch(e) {
+        showError('Could not decode recording — try again.');
+        await tmpCtx.close();
+        return;
+      }
+      // Step 2: encode as 22050Hz mono WAV BEFORE closing tmpCtx
+      // Bug fix: closing ctx before encoding caused getChannelData() to
+      // return zeroed arrays on Chromium-based browsers.
+      const wavBlob = audioBufferToWav(decodedBuf);
+      await tmpCtx.close();
+
+      // Step 3: wire up the file and player
+      const wavFile = new File([wavBlob], 'recording.wav', { type: 'audio/wav' });
+      setFile(wavFile);
+      await showAudioPlayer(wavBlob);
+    };
+
+    mediaRecorder.start();
+    recordBtn.classList.add('recording');
+    recordingSeconds = 0;
+    recordingTimer = setInterval(() => {
+      recordingSeconds++;
+      const m = String(Math.floor(recordingSeconds / 60)).padStart(2, '0');
+      const s = String(recordingSeconds % 60).padStart(2, '0');
+      recordLabel.textContent = `Recording… ${m}:${s}  (click to stop)`;
+    }, 1000);
+  } catch {
+    showError('Microphone access denied.');
+  }
+});
+
+// ── Analyze ─────────────────────────────────────────────────────────────────
+analyzeBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+
+  analyzeBtn.disabled = true;
+  analyzeBtn.textContent = 'Analyzing…';
+  analyzeBtn.classList.add('loading');
+  hideError();
+  resultCard.classList.remove('show');
+
+  const form = new FormData();
+  form.append('audio', selectedFile);
+
+  try {
+    const res  = await fetch(API, { method: 'POST', body: form });
+    const data = await res.json();
+
+    if (!res.ok || data.error) throw new Error(data.error || 'Server error');
+
+    renderResult(data);
+  } catch (err) {
+    showError('Error: ' + err.message + ' — Is app.py running on port 5000?');
+  } finally {
+    analyzeBtn.disabled = false;
+    analyzeBtn.textContent = 'Analyze Emotion';
+    analyzeBtn.classList.remove('loading');
+  }
+});
+
+// ── Render result ────────────────────────────────────────────────────────────
+function renderResult(data) {
+  document.getElementById('resEmoji').textContent  = data.emoji;
+  document.getElementById('resLabel').textContent  = data.emotion;
+  document.getElementById('resConf').textContent   = data.confidence.toFixed(1) + '%';
+
+  const container = document.getElementById('barsContainer');
+  container.innerHTML = '';
+
+  const sorted = EMOTIONS
+    .map(e => ({ emotion: e, val: data.all[e] || 0 }))
+    .sort((a, b) => b.val - a.val);
+
+  sorted.forEach(({ emotion, val }) => {
+    const isActive = emotion === data.emotion;
+    const row = document.createElement('div');
+    row.className = 'bar-row';
+    row.innerHTML = `
+      <span class="bar-label ${isActive ? 'active' : ''}">${emotion}</span>
+      <div class="bar-track">
+        <div class="bar-fill ${isActive ? 'active' : ''}" data-width="${val}" style="width:0%"></div>
+      </div>
+      <span class="bar-val ${isActive ? 'active' : ''}">${val.toFixed(1)}%</span>
+    `;
+    container.appendChild(row);
+  });
+
+  resultCard.classList.add('show');
+
+  // Animate bars
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      container.querySelectorAll('.bar-fill').forEach(el => {
+        el.style.width = Math.min(parseFloat(el.dataset.width), 100) + '%';
+      });
+    });
+  });
+
+  resultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function showError(msg) { errorBox.textContent = msg; errorBox.classList.add('show'); }
+function hideError()    { errorBox.classList.remove('show'); }
+</script>
+</body>
+</html>
